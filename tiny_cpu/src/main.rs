@@ -12,6 +12,13 @@ struct Memory {
     data: [u8; 65536],
 }
 
+enum condition {
+    Z,
+    NZ,
+    C,
+    NC,
+}
+
 impl Memory {
     fn read_byte(&self, address: u16) -> u8 {
         return self.data[address as usize];
@@ -58,6 +65,10 @@ impl Cpu {
 
     fn check_half_carry(&self) -> bool {
         return self.register_f & Self::HALF_FLAG != 0;
+    }
+
+    fn check_carry(&self) -> bool {
+        return self.register_f & Self::CARRY_FLAG != 0;
     }
 
     fn set_zero(&mut self, value: bool) {
@@ -181,15 +192,32 @@ impl Cpu {
         self.set_substract(false);
     }
 
-    fn jp(&mut self, mem: &Memory) {
-        self.program_counter = self.fetch_two_bytes(mem);
+    fn check_condition(&self, condition: Option<condition>) -> bool {
+        match condition {
+            None => true,
+            Some(condition::Z) => self.check_zero(),
+            Some(condition::NZ) => !self.check_zero(),
+            Some(condition::C) => self.check_carry(),
+            Some(condition::NC) => !self.check_carry(),
+        }
     }
 
-    fn jp_z(&mut self, mem: &Memory) {
-        if self.check_zero() {
-            self.jp(mem);
+    fn jp_conditional(&mut self, mem: &Memory, condition: Option<condition>) {
+        let jump: bool = self.check_condition(condition);
+        if jump {
+            self.program_counter = self.fetch_two_bytes(mem);
         } else {
             self.program_counter = self.program_counter.wrapping_add(2);
+        }
+    }
+
+    fn jr_conditional(&mut self, mem: &Memory, condition: Option<condition>) {
+        let jump: bool = self.check_condition(condition);
+        if jump {
+            let adress: i16 = self.fetch_byte(mem) as i8 as i16;
+            self.program_counter = self.program_counter.wrapping_add_signed(adress);
+        } else {
+            self.program_counter = self.program_counter.wrapping_add(1)
         }
     }
 
@@ -207,8 +235,12 @@ impl Cpu {
             0xA0 => self.and_b(),
             0xB0 => self.or_b(),
             0xA8 => self.xor_b(),
-            0xC3 => self.jp(mem),
-            0xCA => self.jp_z(mem),
+            0xC3 => self.jp_conditional(mem, None),
+            0xCA => self.jp_conditional(mem, Some(condition::Z)),
+            0xC2 => self.jp_conditional(mem, Some(condition::NZ)),
+            0xDA => self.jp_conditional(mem, Some(condition::C)),
+            0xD2 => self.jp_conditional(mem, Some(condition::NC)),
+            0x18 => self.jr_conditional(mem, None),
             _ => panic!("Unknown instruction: {:#04X}", opcode),
         }
     }
